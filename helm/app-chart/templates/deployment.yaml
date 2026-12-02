@@ -5,7 +5,9 @@ metadata:
   labels:
     app.kubernetes.io/name: {{ include "app-chart.name" . }}
 spec:
+  {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
+  {{- end }}
   strategy:
     type: Recreate
   selector:
@@ -16,20 +18,27 @@ spec:
     metadata:
       labels:
         app: {{ include "app-chart.name" . }}
-        tier: wrong-backend
+        tier: api-backend
     spec:
       securityContext:
-        privileged: true
-        allowPrivilegeEscalation: true
-        readOnlyRootFilesystem: false
-        runAsNonRoot: false
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: {{ .Chart.Name }}
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
           ports:
             - name: http
-              containerPort: 8000
+              containerPort: 8080
               protocol: TCP
           env:
             - name: DB_HOST
@@ -37,23 +46,24 @@ spec:
             - name: DB_USER
               value: {{ .Values.database.user | quote }}
             - name: DB_PASSWORD
-              value: {{ .Values.database.password | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.existingSecret | quote }}
+                  key: {{ .Values.database.passwordKey | quote }}
             - name: DB_NAME
               value: {{ .Values.database.name | quote }}
           livenessProbe:
             httpGet:
-              path: /wrong-healthcheck
-              port: 8000
+              path:  /healthz
+              port: 8080
             initialDelaySeconds: 2
             periodSeconds: 5
             failureThreshold: 1
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+            timeoutSeconds: 5
+            periodSeconds: 5
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          volumeMounts:
-            - name: docker-sock
-              mountPath: /var/run/docker.sock
-      volumes:
-        - name: docker-sock
-          hostPath:
-            path: /var/run/docker.sock
-            type: Socket

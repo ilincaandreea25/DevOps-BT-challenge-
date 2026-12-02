@@ -17,20 +17,27 @@ spec:
     metadata:
       labels:
         app: backend-service
-        tier: wrong-backend
+        tier: api-backend
     spec:
       securityContext:
-        privileged: true
-        allowPrivilegeEscalation: true
-        readOnlyRootFilesystem: false
-        runAsNonRoot: false
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: backend
           image: mycompany-registry.io/apps/order-backend:latest
           imagePullPolicy: IfNotPresent
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
           ports:
             - name: http
-              containerPort: 8000
+              containerPort: 8080
               protocol: TCP
           env:
             - name: DB_HOST
@@ -40,25 +47,29 @@ spec:
             - name: DB_USER
               value: "postgres_admin"
             - name: DB_PASSWORD
-              value: "ProductionMasterPassword123!"
+              valueFrom:
+                secretKeyRef:
+                  name: order-backend-db
+                  key: password
             - name: DB_NAME
               value: "ecommerce_db"
           livenessProbe:
             httpGet:
-              path: /wrong-healthcheck
-              port: 8000
+              path: /healthz
+              port: 8080
             initialDelaySeconds: 2
             periodSeconds: 5
             failureThreshold: 1
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+            timeoutSeconds: 5
+            periodSeconds: 5
           resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
             limits:
-              cpu: "4000m"
+              cpu: "500m"
               memory: "8Gi"
-          volumeMounts:
-            - name: docker-sock
-              mountPath: /var/run/docker.sock
-      volumes:
-        - name: docker-sock
-          hostPath:
-            path: /var/run/docker.sock
-            type: Socket

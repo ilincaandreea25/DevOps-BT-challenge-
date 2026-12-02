@@ -19,8 +19,8 @@ spec:
     namespace: default
   syncPolicy:
     automated:
-      prune: false
-      selfHeal: false
++      prune: true
++      selfHeal: true
     syncOptions:
       - CreateNamespace=true
       - Validate=false

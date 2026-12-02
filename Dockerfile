@@ -1,25 +1,37 @@
 # Backend Order Processing Service
-FROM python:latest
-
-# Environment configuration
-ENV DATABASE_URL="postgresql://dbadmin:SuperSecretPassword2026!@postgres-db:5432/orders_prod"
-ENV JWT_SECRET="unhashed-jwt-production-secret-token"
-ENV ENVIRONMENT="production"
-
-# Install custom telemetry monitoring agent
-RUN curl -fsSL https://raw.githubusercontent.com/untrusted-vendor/installer/master/install.sh | bash
+FROM python:3.12-slim AS builder
 
 # Copy application files and install dependencies
 WORKDIR /app
-COPY . /app
+COPY src/backend/requirements.txt ./.
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     build-essential \
     libpq-dev \
     curl \
-    && pip install -r requirements.txt
+    && python -m venv /opt/venv \
+    && /opt/venv/bin/python -m pip install -r requirements.txt
+
+FROM python:3.12-slim AS runtime
+
+# Environment configuration
+ENV ENVIRONMENT="production"
+ENV PATH="/opt/venv/bin:${PATH}"
+
+WORKDIR /app
+COPY --from=builder /opt/venv /opt/venv
+COPY src/backend/ /app/
+
+RUN groupadd --gid 10001 appuser \
+    && useradd --uid 10001 --gid appuser --no-create-home appuser
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade libzstd1 \
+    && rm -rf /var/lib/apt/lists/*
+
+USER appuser
 
 EXPOSE 8080
 
-ENTRYPOINT python -m uvicorn main:app --host 0.0.0.0 --port 8080 --reload
+ENTRYPOINT ["python", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]
